@@ -67,7 +67,7 @@ def train_gan(x, y, seed, iters=3000, batch=64, lr=2e-4, checkpoints=(), log_eve
         lossG = bce(D(G(z, yf), yf), torch.ones(bs))
         oG.zero_grad(); lossG.backward(); oG.step()
         if it % log_every == 0:
-            log.append({"iter": it, "lossD": float(lossD), "lossG": float(lossG), "sec": round(time.time() - t0, 1)})
+            log.append({"iter": it, "lossD": float(lossD.detach()), "lossG": float(lossG.detach()), "sec": round(time.time() - t0, 1)})
         if it in checkpoints:
             snaps[it] = {k: v.clone() for k, v in G.state_dict().items()}
     return G, log, snaps
