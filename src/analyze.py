@@ -61,7 +61,7 @@ print("\n".join(L))
 fig, axs = plt.subplots(1, len(NS), figsize=(4.2 * len(NS), 3.8), sharey=True)
 axs = np.atleast_1d(axs)
 show = ["R", "R+C_k3", "R+G_k3"]
-labels = ["실제만", "+단순증강×3", "+GAN×3"]
+labels = ["real only", "+classical x3", "+GAN x3"]
 for ax, n in zip(axs, NS):
     for i, c in enumerate(show):
         v = col(n, c)[0]
@@ -69,5 +69,5 @@ for ax, n in zip(axs, NS):
         ax.scatter(np.full(len(v), i) + np.random.default_rng(i).uniform(-.12, .12, len(v)), v, s=14, color="#1e3a8a", zorder=3)
     ax.set_xticks(range(3)); ax.set_xticklabels(labels, fontsize=8); ax.set_title(f"N={n}")
     ax.set_ylim(0.8, 0.97)
-axs[0].set_ylabel("테스트 AUC")
+axs[0].set_ylabel("test AUC")
 plt.tight_layout(); plt.savefig("results/main_auc.png", dpi=140)
