@@ -18,7 +18,7 @@ def col(n, cond, key="auc"):
 def paired(a, b, rng=np.random.default_rng(0)):
     d = a - b; m = len(d)
     if m < 2:
-        return d.mean(), (np.nan, np.nan), (np.nan, np.nan), np.nan
+        return d.mean(), (np.nan, np.nan), (np.nan, np.nan), int((d > 0).sum())
     se = d.std(ddof=1) / np.sqrt(m)
     t = stats.t.ppf(0.975, m - 1)
     boot = np.array([rng.choice(d, m).mean() for _ in range(10000)])
