@@ -65,11 +65,11 @@ def predict_prob(model, x):
     return torch.sigmoid(model(x)).numpy()
 
 
-def train_classifier(x_tr, y_tr, seed, epochs=30, lr=1e-3, batch=64, x_val=None, y_val=None):
+def train_classifier(x_tr, y_tr, seed, epochs=30, lr=1e-3, batch=64, x_val=None, y_val=None, init_model=None):
     """고정 epoch 학습. x_*는 to_tensor를 거친 텐서, y_*는 numpy 라벨.
     x_val을 주면 epoch마다 검증 AUC를 기록만 하고(모델 선택에는 쓰지 않음) 함께 반환한다."""
     torch.manual_seed(seed)
-    model = SmallCNN()
+    model = init_model if init_model is not None else SmallCNN()
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     loss_fn = nn.BCEWithLogitsLoss()
     y_t = torch.from_numpy(y_tr.astype(np.float32))

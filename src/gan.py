@@ -41,13 +41,18 @@ class Discriminator(nn.Module):
         return self.net(torch.cat([x, lab], 1)).squeeze(1)  # 로짓
 
 
-def train_gan(x, y, seed, iters=3000, batch=64, lr=2e-4, checkpoints=(), log_every=500):
+def train_gan(x, y, seed, iters=3000, batch=64, lr=2e-4, checkpoints=(), log_every=500, diffaug=False):
     """x: (N,1,28,28) 텐서, y: (N,) 정수 텐서. 반환: (G, 로그, {iter: G상태 복사본})"""
     torch.manual_seed(seed)
     G, D = Generator(), Discriminator()
     oG = torch.optim.Adam(G.parameters(), lr=lr, betas=(0.5, 0.999))
     oD = torch.optim.Adam(D.parameters(), lr=lr, betas=(0.5, 0.999))
     bce = nn.BCEWithLogitsLoss()
+    if diffaug:  # 판별기에 들어가는 실제·가짜 영상 모두에 같은 종류의 미분 가능한 증강을 적용 (DiffAugment 방식)
+        from augment import random_affine
+        aug = lambda t: random_affine(t, int(torch.randint(0, 2**30, (1,))), max_deg=5.0, max_px=2.0, scale=(0.95, 1.05))
+    else:
+        aug = lambda t: t
     gen = torch.Generator().manual_seed(seed)
     n = len(x)
     bs = min(batch, n)
@@ -60,11 +65,11 @@ def train_gan(x, y, seed, iters=3000, batch=64, lr=2e-4, checkpoints=(), log_eve
         # 판별기
         G.train(); D.train()
         xf = G(z, yf).detach()
-        lossD = bce(D(xr, yr), torch.ones(bs)) + bce(D(xf, yf), torch.zeros(bs))
+        lossD = bce(D(aug(xr), yr), torch.ones(bs)) + bce(D(aug(xf), yf), torch.zeros(bs))
         oD.zero_grad(); lossD.backward(); oD.step()
         # 생성기
         z = torch.randn(bs, ZDIM, generator=gen)
-        lossG = bce(D(G(z, yf), yf), torch.ones(bs))
+        lossG = bce(D(aug(G(z, yf)), yf), torch.ones(bs))
         oG.zero_grad(); lossG.backward(); oG.step()
         if it % log_every == 0:
             log.append({"iter": it, "lossD": float(lossD.detach()), "lossG": float(lossG.detach()), "sec": round(time.time() - t0, 1)})
