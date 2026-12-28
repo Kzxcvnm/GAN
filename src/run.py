@@ -7,15 +7,19 @@ from multiprocessing import Pool
 from common import *
 from gan import train_gan, sample
 
-GAN_STEPS = 4000          # docs/plan.md 4절의 규칙으로 정한 값
+GAN_STEPS = 6000          # docs/plan.md 4절의 규칙으로 정한 값
 NS, RS = (100, 300, 1000), (0.5, 1, 2)
 CURVE_NS = (25, 50, 100, 200, 300, 500, 1000, 2000)
 SEEDS = range(20, 30)
 OUT = "results/main"
 
 
-def fit_and_test(x, y, seed, aug, xte):
-    return predict(train_classifier(x, y, seed, aug), xte)
+def fit_and_test(x, y, seed, aug, xte, name, prob, also_4000=False):
+    """주 분석은 2000회. also_4000이면 같은 학습을 4000회까지 이어서 그 예측도 '_4k'로 남긴다."""
+    keep = {CLF_STEPS: name, 2 * CLF_STEPS: name + "_4k"}
+    last = 2 * CLF_STEPS if also_4000 else CLF_STEPS
+    train_classifier(x, y, seed, aug, last, (CLF_STEPS, last),
+                     lambda step, net: prob.update({keep[step]: predict(net, xte)}))
 
 
 def job(args):
@@ -29,10 +33,11 @@ def job(args):
     idx = balanced_subset(ytr, n, seed)
     x, y = xtr[idx], ytr[idx]
     assert len(set(idx)) == n and y.sum() == n - n // 2
-    prob = {"C": fit_and_test(x, y, seed, True, xte)}
+    prob = {}
+    fit_and_test(x, y, seed, True, xte, "C", prob, also_4000=n in NS)
     extra = {}
     if n in NS:
-        prob["A"] = fit_and_test(x, y, seed, False, xte)
+        fit_and_test(x, y, seed, False, xte, "A", prob)
         G, log = train_gan(x, y, seed, GAN_STEPS)          # 분류기와 같은 x, y만 본다
         xs, ys = sample(G, int(max(RS) * n), seed)
         # 클래스별로 앞에서부터 잘라 쓰면 r이 달라도 반반이 유지된다
@@ -42,8 +47,8 @@ def job(args):
             k = torch.cat([c0[:m], c1[:m]])
             xe, ye = torch.cat([x, xs[k]]), torch.cat([y, ys[k]])
             assert len(xe) == n + int(r * n) and ye.float().mean() == 0.5
-            prob[f"E_r{r}"] = fit_and_test(xe, ye, seed, True, xte)
-        extra = {"samples": torch.cat([xs[c0[:200]], xs[c1[:200]]]).numpy().astype(np.float16), "gan_log": np.array(log)}
+            fit_and_test(xe, ye, seed, True, xte, f"E_r{r}", prob, also_4000=r == 1)
+        extra = {"samples": torch.cat([xs[c0[:100]], xs[c1[:100]]]).numpy().astype(np.float16), "gan_log": np.array(log)}
     np.savez_compressed(path + ".tmp.npz", idx=idx, **prob, **extra)
     os.replace(path + ".tmp.npz", path + ".npz")           # 쓰다 만 파일이 남지 않게 마지막에 이름을 바꾼다
     print(f"seed={seed} N={n} {time.time() - t0:.0f}초", flush=True)
