@@ -2,11 +2,12 @@
 
 만드는 파일: results/metrics.csv, results/diff.csv, results/analysis.md, results/curve.png
 """
-import csv, os
+import csv
 import numpy as np
+import torch
 from scipy import stats
 from sklearn.isotonic import IsotonicRegression
-from common import load_split, metrics
+from common import load_split, metrics, predict, train_classifier
 
 NS, RS = (100, 300, 1000), (0.5, 1, 2)
 CURVE_NS = (25, 50, 100, 200, 300, 500, 1000, 2000)
@@ -38,7 +39,7 @@ def main():
     prob = {}                                                       # (조건, N) -> 시드 x test영상 확률
     for n in CURVE_NS:
         fs = [np.load(f"results/main/s{s}_N{n}.npz") for s in SEEDS]
-        for c in ("C", "A", *[f"E_r{r}" for r in RS]):
+        for c in ("C", "A", *[f"E_r{r}" for r in RS], "C_4k", "E_r1_4k"):
             if c in fs[0]:
                 prob[c, n] = np.stack([f[c] for f in fs])
     M = {k: [metrics(yte, p) for p in v] for k, v in prob.items()}
@@ -92,8 +93,39 @@ def main():
         L.append(f"| {n} | {r}{' (주)' if r == 1 else ''} | {q:.0f}{mark} | {val[n, r][0]:+.2f} | [{lo:+.2f}, {hi:+.2f}] | {ends[0]:+.2f}, {ends[1]:+.2f} |")
     L += ["", "## 다른 지표 (r=1, 시드 평균)", "", "| N | 조건 | 정확도 | 균형 정확도 | 민감도 | 특이도 |", "|---|---|---|---|---|---|"]
     L += [f"| {n} | {c[0]} | " + " | ".join(f"{col(c, n, k).mean():.3f}" for k in names[1:]) + " |" for n in NS for c in ("A", "C", "E_r1")]
+    L += ["", "## 민감도: 분류기를 4000회까지 학습하면 (r=1, AUC 차이)", "",
+          "| N | 비교 | 평균 차이 | 95% 구간 | E가 높은 시드 |", "|---|---|---|---|---|"]
+    for n in NS:
+        for name, c in (("E 4000회 − C 2000회 (실제 영상을 본 횟수가 같음)", "C"), ("E 4000회 − C 4000회", "C_4k")):
+            d = col("E_r1_4k", n) - col(c, n); m, a, b = paired_ci(d, .95)
+            L.append(f"| {n} | {name} | {m:+.4f} | [{a:+.4f}, {b:+.4f}] | {(d > 0).sum()}/{len(d)} |")
+    L += check_samples()
     open("results/analysis.md", "w").write("\n".join(L) + "\n"); print("\n".join(L))
     draw(col, curve)
+
+
+def check_samples():
+    """본 실험 GAN이 만든 영상 점검: 라벨이 맞는가, 학습 영상을 베꼈는가, 한 모양만 나오는가."""
+    xtr, ytr = load_split("train"); xva, yva = load_split("val")
+    judge = train_classifier(xtr, ytr, 100, aug=True)          # 예비 점검과 같은 라벨 심판
+    L = ["", "## 본 실험 합성 영상 점검 (시드 평균, 괄호는 시드 중 최솟값)", "",
+         "거리 비율: 합성→학습 최근접 거리 ÷ val→학습 최근접 거리. 다양성: 합성끼리의 평균 거리 ÷ 실제끼리의 평균 거리.", "",
+         "| N | 라벨 일치율 | 거리 비율 정상 | 거리 비율 폐렴 | 다양성 정상 | 다양성 폐렴 |", "|---|---|---|---|---|---|"]
+    for n in NS:
+        rows = []
+        for s in SEEDS:
+            f = np.load(f"results/main/s{s}_N{n}.npz")
+            xs = torch.from_numpy(f["samples"].astype(np.float32)); ys = torch.arange(len(xs)) // (len(xs) // 2)
+            x, y = xtr[f["idx"]], ytr[f["idx"]]
+            near, div = [], []
+            for c in (0, 1):
+                a, b, v = (t.flatten(1) for t in (xs[ys == c], x[y == c], xva[yva == c]))
+                near.append((torch.cdist(a, b).min(1)[0].mean() / torch.cdist(v, b).min(1)[0].mean()).item())
+                div.append((torch.pdist(a).mean() / torch.pdist(b).mean()).item())
+            rows.append([metrics(ys, predict(judge, xs))["acc"], *near, *div])
+        r = np.array(rows)
+        L.append(f"| {n} | " + " | ".join(f"{m:.2f} ({k:.2f})" for m, k in zip(r.mean(0), r.min(0))) + " |")
+    return L
 
 
 def draw(col, curve):
