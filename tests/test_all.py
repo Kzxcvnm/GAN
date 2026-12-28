@@ -51,3 +51,26 @@ def test_gan_shapes_repro_and_label_matters():
     assert torch.equal(s, sample(G2, 11, 0)[0])
     z = torch.randn(4, ZDIM)
     assert not torch.allclose(G1(z, torch.zeros(4).long()), G1(z, torch.ones(4).long()))
+
+
+def test_n_eq_known_curve():
+    from analyze import n_eq
+    ns, c = [100, 200, 400], [.80, .85, .90]
+    assert abs(n_eq(ns, c, .85) - 200) < 1e-3
+    assert abs(n_eq(ns, c, .825) - 2 ** .5 * 100) < 1e-3          # log N 위의 가운데
+    assert abs(n_eq(ns, c, .7) - 100) < 1e-3 and abs(n_eq(ns, c, .95) - 400) < 1e-3     # 외삽하지 않고 끝값에서 멈춘다
+    assert 100 < n_eq(ns, [.80, .79, .90], .82) < 400             # 곡선이 한 번 꺾여도 계산된다
+
+
+def test_fast_auc_matches_sklearn():
+    from analyze import auc_rows
+    from sklearn.metrics import roc_auc_score
+    rng = np.random.default_rng(0)
+    y = rng.integers(0, 2, 200); p = rng.random((3, 200)).round(1)   # 동점 포함
+    assert np.allclose(auc_rows(y, p), [roc_auc_score(y, q) for q in p])
+
+
+def test_paired_ci_known_values():
+    from analyze import paired_ci
+    m, lo, hi = paired_ci(np.array([1., 2., 3.]), .95)
+    assert m == 2 and abs(hi - 2 - 4.302653 / 3 ** .5) < 1e-4 and abs(lo + hi - 4) < 1e-9
