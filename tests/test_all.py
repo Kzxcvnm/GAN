@@ -74,3 +74,21 @@ def test_paired_ci_known_values():
     from analyze import paired_ci
     m, lo, hi = paired_ci(np.array([1., 2., 3.]), .95)
     assert m == 2 and abs(hi - 2 - 4.302653 / 3 ** .5) < 1e-4 and abs(lo + hi - 4) < 1e-9
+
+
+def test_hospitals_disjoint_balanced_nested():
+    from share import split_hospitals, take, M, NBS
+    y = torch.tensor([0] * 1214 + [1] * 3494)
+    A, B = split_hospitals(y, 3)
+    ia, ib = take(A, M), take(B, 100)
+    assert not set(ia) & set(ib) and len(set(ia)) == M and len(set(ib)) == 100
+    assert y[ia].sum() == 500 and y[ib].sum() == 50 and y[take(B, 25)].sum() == 13
+    assert set(take(B, 25)) <= set(take(B, 50)) <= set(ib) and set(take(A, 200)) <= set(ia)
+
+
+def test_membership_auc_detects_copies_only():
+    from share import membership_auc
+    g = torch.Generator().manual_seed(0)
+    a, b, c = (torch.randn(200, 1, 28, 28, generator=g) for _ in range(3))
+    assert membership_auc(a, b, a) == 1.0                  # 학습 영상을 그대로 베끼면 1
+    assert abs(membership_auc(a, b, c) - .5) < .12         # 무관한 영상이면 0.5 근처
