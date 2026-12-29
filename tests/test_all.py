@@ -92,3 +92,9 @@ def test_membership_auc_detects_copies_only():
     a, b, c = (torch.randn(200, 1, 28, 28, generator=g) for _ in range(3))
     assert membership_auc(a, b, a) == 1.0                  # 학습 영상을 그대로 베끼면 1
     assert abs(membership_auc(a, b, c) - .5) < .12         # 무관한 영상이면 0.5 근처
+
+
+def test_share_eq_limits_and_middle():
+    from analyze_share import share_eq
+    c = [.90, .92, .93, .94, .95, .96]                      # A의 원본 0, 50, 100, 200, 400, 1000장일 때
+    assert abs(share_eq(c, .93) - 100) < 1e-2 and abs(share_eq(c, .5)) < 1e-2 and abs(share_eq(c, .99) - 1000) < 1e-2
