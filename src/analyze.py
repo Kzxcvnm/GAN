@@ -1,6 +1,6 @@
 """본 실험 분석. 판정 기준은 docs/plan.md 5절에 실험 전에 적어 둔 것이다.
 
-만드는 파일: results/metrics.csv, results/diff.csv, results/analysis.md, results/curve.png
+만드는 파일: results/metrics.csv, results/diff.csv, results/analysis.md, results/{curve,diff,samples}.png
 """
 import csv
 import numpy as np
@@ -99,9 +99,22 @@ def main():
         for name, c in (("E 4000회 − C 2000회 (실제 영상을 본 횟수가 같음)", "C"), ("E 4000회 − C 4000회", "C_4k")):
             d = col("E_r1_4k", n) - col(c, n); m, a, b = paired_ci(d, .95)
             L.append(f"| {n} | {name} | {m:+.4f} | [{a:+.4f}, {b:+.4f}] | {(d > 0).sum()}/{len(d)} |")
+    L += ["", "## 실제 영상을 더 모았을 때의 이득 (C끼리 비교, 계획에 없던 분석)", "", "| 비교 | 평균 차이 | 95% 구간 | 오른 시드 |", "|---|---|---|---|"]
+    for a_, b_ in ((50, 100), (100, 200), (300, 500), (500, 1000), (1000, 2000)):
+        d = col("C", b_) - col("C", a_); m, a, b = paired_ci(d, .95)
+        L.append(f"| {a_}장 → {b_}장 | {m:+.4f} | [{a:+.4f}, {b:+.4f}] | {(d > 0).sum()}/{len(d)} |")
+    L += ["", "## 기존 증강의 이득 (C − A)", "", "| N | 평균 차이 | 95% 구간 | 오른 시드 |", "|---|---|---|---|"]
+    for n in NS:
+        d = col("C", n) - col("A", n); m, a, b = paired_ci(d, .95)
+        L.append(f"| {n} | {m:+.4f} | [{a:+.4f}, {b:+.4f}] | {(d > 0).sum()}/{len(d)} |")
+    L += ["", "## 학습에 실패한 GAN(시드 26)을 빼면 (r=1, 결과를 본 뒤의 분석)", "", "| N | E − C 평균 | 98.3% 구간 | E가 높은 시드 |", "|---|---|---|---|"]
+    ok = np.array([s != 26 for s in SEEDS])
+    for n in NS:
+        d = (col("E_r1", n) - col("C", n))[ok]; m, a, b = paired_ci(d, 1 - .05 / 3)
+        L.append(f"| {n} | {m:+.4f} | [{a:+.4f}, {b:+.4f}] | {(d > 0).sum()}/{len(d)} |")
     L += check_samples()
     open("results/analysis.md", "w").write("\n".join(L) + "\n"); print("\n".join(L))
-    draw(col, curve)
+    draw(col, curve); draw_diff(col); draw_samples()
 
 
 def check_samples():
@@ -146,6 +159,41 @@ def draw(col, curve):
     for s in ("top", "right", "left"): ax.spines[s].set_visible(False)
     ax.spines["bottom"].set_color("#c3c2b7"); ax.legend(frameon=False, loc="lower right", labelcolor=ink)
     plt.tight_layout(); plt.savefig("results/curve.png", dpi=200); plt.close()
+
+
+def draw_diff(col):
+    """주 분석 그림: 시드마다 E − C, 굵은 선은 평균의 98.3% 구간."""
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(7.5, 3.6))
+    ax.axvline(0, color="#666666", lw=1)
+    for i, n in enumerate(NS):
+        d = col("E_r1", n) - col("C", n); m, a, b = paired_ci(d, 1 - .05 / 3)
+        ax.scatter(d, np.full(len(d), i + .22), s=36, color="#257de0", alpha=.55, lw=0, label="one seed" if i == 0 else None)
+        ax.plot([a, b], [i, i], color="#f47230", lw=2, label="98.3% CI of the mean" if i == 0 else None)
+        ax.plot(m, i, "D", color="#f47230", ms=8)
+        ax.text(b + .0008, i, f"{m:+.4f}", va="center", color="#191919", fontsize=9)
+    ax.set_yticks(range(len(NS)), [f"N = {n}" for n in NS]); ax.invert_yaxis()
+    ax.set_xlabel("Test AUC difference, E - C  (right of 0 = GAN images helped)", color="#666666")
+    ax.grid(axis="x", color="#e1e0d9", lw=.8); ax.set_axisbelow(True); ax.tick_params(colors="#666666", length=0)
+    for sp in ax.spines.values(): sp.set_visible(False)
+    ax.legend(frameon=False, loc="lower left", bbox_to_anchor=(0, 1), ncol=2)
+    plt.tight_layout(); plt.savefig("results/diff.png", dpi=200); plt.close()
+
+
+def draw_samples():
+    """합성 영상(왼쪽 6장 정상, 오른쪽 6장 폐렴)과 각각의 최근접 학습 영상. 골라내지 않고 앞에서부터 싣는다."""
+    import matplotlib.pyplot as plt
+    xtr, ytr = load_split("train"); rows, names = [], []
+    for s, n in ((20, 100), (20, 1000), (26, 100)):
+        f = np.load(f"results/main/s{s}_N{n}.npz"); xs = torch.from_numpy(f["samples"].astype(np.float32))
+        xs = xs[[*range(6), *range(100, 106)]]; x, y = xtr[f["idx"]], ytr[f["idx"]]
+        near = torch.cat([x[y == c][torch.cdist(q.flatten(1), x[y == c].flatten(1)).argmin(1)] for c, q in ((0, xs[:6]), (1, xs[6:]))])
+        rows += [xs, near]; names += [f"N={n}, seed {s}" + (" (failed GAN)" if s == 26 else "") + ": generated", "nearest training image"]
+    fig, ax = plt.subplots(len(rows), 1, figsize=(9, 6.6))
+    for a, r, t in zip(ax, rows, names):
+        a.imshow(torch.cat(list(r[:, 0]), 1), cmap="gray", vmin=-1, vmax=1); a.axis("off"); a.set_title(t, fontsize=9, loc="left", color="#191919")
+        a.axvline(6 * 28 - .5, color="white", lw=3)
+    plt.tight_layout(); plt.savefig("results/samples.png", dpi=150); plt.close()
 
 
 if __name__ == "__main__":
